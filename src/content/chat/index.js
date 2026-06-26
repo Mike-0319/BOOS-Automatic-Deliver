@@ -9,11 +9,11 @@
  * 4. 自动发送附件简历（选择预设的简历）
  */
 
-import { getStorage } from '../../shared/storage.js'
+import { getStorage, setStorage } from '../../shared/storage.js'
 import { MSG_TYPES, SELECTORS } from '../../shared/constants.js'
 import {
   randomDelay, delay, waitForElement, findElement,
-  simulateClick, simulateContentEditableInput,
+  simulateClick, simulateInput, simulateContentEditableInput,
   isBlocked
 } from '../../shared/humanizer.js'
 import { sendMessage, onMessage } from '../../shared/messenger.js'
@@ -24,6 +24,38 @@ let state = {
   processedConversations: new Set(), // 已处理的会话ID
   observer: null,
   processing: false,
+  lastSeenContact: null, // 上次已知的最新联系人文本
+}
+
+// 从持久化存储加载已发送记录（只保留最新 5 条）
+async function loadSentRecords() {
+  const records = await getStorage('chatSentRecords') || {}
+  const convIds = Object.keys(records)
+  // 超过 5 条时，按时间排序删除最旧的
+  if (convIds.length > 5) {
+    convIds.sort((a, b) => {
+      const latestA = Math.max(...Object.values(records[a]))
+      const latestB = Math.max(...Object.values(records[b]))
+      return latestB - latestA
+    })
+    for (const id of convIds.slice(5)) {
+      delete records[id]
+    }
+    await setStorage('chatSentRecords', records)
+  }
+  state.sentRecords = records
+}
+
+// 保存发送记录到持久化存储
+async function saveSentRecord(convId, type) {
+  if (!state.sentRecords[convId]) state.sentRecords[convId] = {}
+  state.sentRecords[convId][type] = Date.now()
+  await setStorage('chatSentRecords', state.sentRecords)
+}
+
+// 检查是否已发送过
+function hasSent(convId, type) {
+  return !!state.sentRecords[convId]?.[type]
 }
 
 // ========== 消息监听 ==========
@@ -188,66 +220,100 @@ function extractConversationData(chatItem) {
 // ========== 在聊天中自动发送 ==========
 
 async function autoSendInChat(conversationData) {
-  if (state.processing) return
-  state.processing = true
-
   const convId = conversationData.name || 'current'
   if (state.processedConversations.has(convId)) {
-    state.processing = false
-    return
-  }
-
-  // 检查当前会话是否已有聊天记录
-  // 检测右侧面板是否有实际内容（不是默认的"新对话"提示）
-  let hasExistingMessages = false
-  const rightPanel = document.querySelector('[class*="chat-main"]') ||
-    document.querySelector('[class*="message-list"]') ||
-    document.querySelector('[class*="chat-content"]')
-
-  if (rightPanel) {
-    const text = rightPanel.textContent.trim()
-    // 如果包含时间格式（如 23:26）或实际消息内容，说明已有记录
-    hasExistingMessages = /\d{1,2}:\d{2}/.test(text) && text.length > 50
-    // 也检查是否有"送达"标记（BOSS的消息状态标记）
-    if (text.includes('送达') || text.includes('已读')) hasExistingMessages = true
-  }
-
-  // 也检查：如果整个页面有超过2条消息气泡元素
-  if (!hasExistingMessages) {
-    const bubbles = document.querySelectorAll('[class*="bubble"], [class*="msg-item"], [class*="message-bubble"]')
-    if (bubbles.length > 2) hasExistingMessages = true
-  }
-
-  if (hasExistingMessages) {
-    await appendLog({ type: 'info', message: `⏭ ${convId} 已有聊天记录，跳过` })
-    state.processedConversations.add(convId)
-    state.processing = false
     return
   }
 
   const chatSettings = await getStorage('chatSettings')
-  await appendLog({ type: 'info', message: `💬 新会话: ${convId}` })
+  await appendLog({ type: 'info', message: `💬 检查会话: ${convId}` })
 
-  // 1. 发送招呼语
+  // 注意：每次检查前都重新查询 DOM，避免引用过期
+
+  // 1. 检查并发送招呼语
   if (chatSettings.autoSendGreeting) {
-    const sent = await sendGreeting()
-    if (sent) await randomDelay(1500, 2500)
+    const templates = await getStorage('templates')
+    const defaultTemplateId = await getStorage('defaultTemplateId')
+    const template = templates?.find(t => t.id === defaultTemplateId) || templates?.[0]
+    const greetingContent = template?.content || ''
+
+    // 重新查询右侧面板
+    const rp1 = document.querySelector('[class*="chat-main"]') ||
+      document.querySelector('[class*="message-list"]') ||
+      document.querySelector('[class*="chat-content"]')
+    // 用完整模板内容做精确匹配（不截取子串，避免和 BOSS 默认招呼语混淆）
+    const hasPluginGreeting = greetingContent && greetingContent.length > 5 &&
+      (rp1?.textContent || '').includes(greetingContent)
+
+    if (hasPluginGreeting) {
+      await appendLog({ type: 'info', message: '⏭ 招呼语已发送' })
+    } else {
+      const sent = await sendGreeting()
+      if (sent) {
+        await appendLog({ type: 'success', message: '✅ 招呼语已发送' })
+        await randomDelay(2500, 3500) // 等待 DOM 更新
+      }
+    }
   }
 
-  // 2. 发送简历截图
+  // 2. 检查并发送简历截图
   if (chatSettings.autoSendResumeImg) {
-    const sent = await sendResumeImage()
-    if (sent) await randomDelay(1500, 2500)
+    const alreadySent = hasSent(convId, 'resumeImg')
+    if (alreadySent) {
+      await appendLog({ type: 'info', message: '⏭ 简历截图已发送' })
+    } else {
+      const sent = await sendResumeImage()
+      if (sent) {
+        await saveSentRecord(convId, 'resumeImg')
+        await randomDelay(2500, 3500)
+      }
+    }
   }
 
-  // 3. 发送附件简历
+  // 3. 检查并发送附件简历
   if (chatSettings.autoSendAttachedResume) {
-    await sendAttachedResume()
+    const alreadySent = hasSent(convId, 'attachedResume')
+    if (alreadySent) {
+      await appendLog({ type: 'info', message: '⏭ 附件简历已发送' })
+    } else {
+      const sendResumeBtn = findSendResumeBtn()
+      if (!sendResumeBtn) {
+        await appendLog({ type: 'info', message: '⏭ 未找到发简历按钮' })
+      } else {
+        const btnParent = sendResumeBtn.closest('[class*="tool"], [class*="action"], [class*="footer"]')
+        const tooltipText = btnParent?.textContent || ''
+        const needsReply = tooltipText.includes('双方回复') || tooltipText.includes('回复后')
+
+        if (needsReply) {
+          await appendLog({ type: 'info', message: '⏭ 发简历按钮暂不可用（需双方回复后才能发送）' })
+        } else {
+          const sent = await sendAttachedResume()
+          if (sent) await saveSentRecord(convId, 'attachedResume')
+        }
+      }
+    }
   }
 
   state.processedConversations.add(convId)
-  state.processing = false
-  await appendLog({ type: 'success', message: `✅ 新会话处理完成: ${convId}` })
+  await appendLog({ type: 'success', message: `✅ 会话处理完成: ${convId}` })
+}
+
+// 查找"发简历"按钮
+function findSendResumeBtn() {
+  const chatArea = document.querySelector('[class*="chat-input"]') ||
+    document.querySelector('[class*="editor"]') ||
+    document.querySelector('[class*="chat-footer"]') ||
+    document.body
+
+  const allBtns = chatArea.querySelectorAll('button, a, [role="button"], span')
+  for (const btn of allBtns) {
+    const txt = btn.textContent?.trim() || ''
+    if (txt === '发简历' || txt === '发送简历') {
+      const rect = btn.getBoundingClientRect()
+      if (rect.width > 0 && rect.height > 0) return btn
+    }
+  }
+  return null
 }
 
 // ========== 发送招呼语 ==========
@@ -279,21 +345,41 @@ async function sendGreeting() {
     return false
   }
 
-  // 输入招呼语
+  // 用 execCommand 输入（兼容 contenteditable div，触发 React 事件）
   chatInput.focus()
-  chatInput.textContent = content
-  chatInput.dispatchEvent(new Event('input', { bubbles: true }))
+  // 先清空
+  chatInput.textContent = ''
+  document.execCommand('selectAll', false, null)
+  document.execCommand('delete', false, null)
+  // 插入文本
+  document.execCommand('insertText', false, content)
   await randomDelay(300, 600)
 
-  // 查找发送按钮
-  const sendBtns = [...document.querySelectorAll('button, [role="button"], span, div')]
-    .filter(el => {
-      const txt = el.textContent?.trim() || ''
-      return (txt === '发送' || txt === 'Send') && el.offsetParent !== null
-    })
+  // 验证文本是否真正插入
+  const inputText = chatInput.textContent?.trim() || ''
+  if (!inputText || inputText.length < 3) {
+    // execCommand 失败，尝试直接设置
+    chatInput.textContent = content
+    chatInput.dispatchEvent(new Event('input', { bubbles: true }))
+    await randomDelay(300, 600)
+  }
 
-  if (sendBtns.length > 0) {
-    sendBtns[0].click()
+  // 查找发送按钮（不用 offsetParent，用 getBoundingClientRect）
+  const allBtns = [...document.querySelectorAll('button, [role="button"], span, div')]
+  let sendBtn = null
+  for (const el of allBtns) {
+    const txt = el.textContent?.trim() || ''
+    if (txt === '发送' || txt === 'Send') {
+      const rect = el.getBoundingClientRect()
+      if (rect.width > 10 && rect.height > 10 && rect.top > -100) {
+        sendBtn = el
+        break
+      }
+    }
+  }
+
+  if (sendBtn) {
+    sendBtn.click()
   } else {
     // 尝试按 Enter 发送
     chatInput.dispatchEvent(new KeyboardEvent('keydown', {
@@ -329,12 +415,15 @@ async function sendResumeImage() {
       // 查找文件上传入口
       let uploadInput = document.querySelector('input[type="file"]')
       if (!uploadInput) {
-        // 尝试点击附件按钮
-        const attachBtns = [...document.querySelectorAll('[class*="attach"], [class*="file"], [class*="upload"], [class*="image"]')]
-          .filter(el => el.offsetParent !== null && el.getBoundingClientRect().height > 0)
-        if (attachBtns.length > 0) {
-          attachBtns[0].click()
-          await delay(1500)
+        // 尝试点击图片按钮（不用 offsetParent）
+        const allEls = [...document.querySelectorAll('[class*="attach"], [class*="file"], [class*="upload"], [class*="image"], [class*="pic"]')]
+        for (const el of allEls) {
+          const rect = el.getBoundingClientRect()
+          if (rect.width > 10 && rect.height > 10 && rect.top > -100) {
+            el.click()
+            await delay(1500)
+            break
+          }
         }
         uploadInput = document.querySelector('input[type="file"]')
       }
@@ -397,7 +486,7 @@ async function sendAttachedResume() {
       return false
     }
 
-    sendResumeBtn.click()
+    simulateClick(sendResumeBtn)
     await randomDelay(1000, 2000)
 
     // 等待简历选择弹窗
@@ -412,17 +501,20 @@ async function sendAttachedResume() {
       // 查找指定名称的简历选项
       const options = modal.querySelectorAll('div, span, li, a, button')
       for (const opt of options) {
-        if (opt.textContent.includes(defaultResumeName) && opt.offsetParent !== null) {
-          opt.click()
-          await randomDelay(500, 1000)
+        if (opt.textContent.includes(defaultResumeName)) {
+          const rect = opt.getBoundingClientRect()
+          if (rect.width > 10 && rect.height > 10) {
+            simulateClick(opt)
+            await randomDelay(500, 1000)
 
-          // 点击确认
-          const confirmBtn = [...modal.querySelectorAll('button, a, [role="button"]')]
-            .find(b => b.textContent.includes('确认') || b.textContent.includes('发送'))
-          if (confirmBtn) confirmBtn.click()
+            // 点击确认
+            const confirmBtn = [...modal.querySelectorAll('button, a, [role="button"]')]
+              .find(b => b.textContent.includes('确认') || b.textContent.includes('发送'))
+            if (confirmBtn) simulateClick(confirmBtn)
 
-          await appendLog({ type: 'success', message: `✅ 已发送附件简历: "${defaultResumeName}"` })
-          return true
+            await appendLog({ type: 'success', message: `✅ 已发送附件简历: "${defaultResumeName}"` })
+            return true
+          }
         }
       }
     }
@@ -451,150 +543,219 @@ function base64ToFile(base64, filename, mimeType) {
 
 (async function init() {
   const chatSettings = await getStorage('chatSettings')
+
+  // 无条件检测当前会话并发送招呼语（从搜索页跳转过来时必须立即响应）
+  autoDetectAndSend()
+
   if (chatSettings && chatSettings.autoListen) {
     state.isListening = true
     startChatListener()
-    autoDetectAndSend()
   }
 
-  // 定期检查配置变化和新会话
+  // 定期检查：有新会话就自动发送（无论 autoListen 是否开启）
   setInterval(async () => {
-    const settings = await getStorage('chatSettings')
-
-    // 检查配置变化
-    if (settings && settings.autoListen && !state.isListening) {
-      state.isListening = true
-      startChatListener()
-      autoDetectAndSend()
-    }
-
-    // 如果监听已开启，检查是否有新会话需要处理
-    if (state.isListening) {
-      const chatInput = document.querySelector('[contenteditable="true"]')
-      if (chatInput && !state.processing) {
-        // 有活跃会话且不在处理中，自动发送
-        await autoSendInChat({ name: '当前会话' })
-      }
-    }
+    if (state.processing) return
+    await checkAndSendToNewest()
   }, 8000)
 
   // 注入悬浮面板
   injectChatPanel()
 
+  // 监听聊天输入框出现（当用户或脚本点击联系人后，输入框会动态渲染）
+  observeChatInput()
+
   console.log('[BOSS助手] Chat content script loaded')
 })()
 
-async function autoDetectAndSend() {
-  await randomDelay(1500, 2500)
+// 监听左侧列表变化，自动检测新会话并发送招呼语
+function observeChatInput() {
+  // 用 MutationObserver 监听左侧列表的新增条目
+  const setupObserver = () => {
+    // 找到左侧列表容器（包含时间戳的列表）
+    const leftContainer = findLeftListContainer()
+    if (!leftContainer) {
+      // 还没找到，1秒后重试
+      setTimeout(setupObserver, 1000)
+      return
+    }
 
-  let chatInput = document.querySelector('[contenteditable="true"]')
+    appendLog({ type: 'success', message: '✅ 左侧列表已绑定监听' })
 
-  if (!chatInput) {
-    await appendLog({ type: 'info', message: '💬 查找新会话...' })
-
-    // 查找联系人条目
-    const nameEls = [...document.querySelectorAll('*')].filter(el => {
-      const rect = el.getBoundingClientRect()
-      const txt = el.textContent || ''
-      return rect.left < 600 && rect.width < 300 && rect.height > 20 && rect.height < 100 &&
-        (txt.includes('先生') || txt.includes('女士') || txt.includes('HR') || txt.includes('招聘') || txt.includes('经理')) &&
-        el.offsetParent !== null
+    const observer = new MutationObserver(() => {
+      if (state.processing) return
+      checkAndSendToNewest()
     })
-
-    if (nameEls.length > 0) {
-      // 遍历所有联系人，找到新会话（没有消息预览的）
-      let targetEl = null
-      for (const nameEl of nameEls) {
-        let parent = nameEl
-        for (let i = 0; i < 8; i++) {
-          parent = parent.parentElement
-          if (!parent) break
-          const rect = parent.getBoundingClientRect()
-          if (rect.height > 50 && rect.height < 120 && rect.width > 200) {
-            // 检查这个条目是否有消息预览文本（如"您好"、"PDF"等）
-            const text = parent.textContent || ''
-            const hasPreview = text.includes('您好') || text.includes('PDF') || text.includes('简历') ||
-              text.includes('发送') || text.includes('不客气') || text.includes('回复')
-            if (!hasPreview) {
-              targetEl = parent
-              break
-            }
-            break
-          }
-        }
-      }
-
-      if (!targetEl) {
-        // 所有联系人都有消息，尝试点击最后一个（可能是最新的）
-        let lastParent = nameEls[0]
-        for (let i = 0; i < 8; i++) {
-          lastParent = lastParent.parentElement
-          if (!lastParent) break
-          const rect = lastParent.getBoundingClientRect()
-          if (rect.height > 50 && rect.height < 120 && rect.width > 200) {
-            targetEl = lastParent
-            break
-          }
-        }
-      }
-
-      if (targetEl) {
-        await appendLog({ type: 'info', message: '💬 点击联系人...' })
-        const rect = targetEl.getBoundingClientRect()
-        const cx = rect.left + rect.width / 2
-        const cy = rect.top + rect.height / 2
-        targetEl.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: cx, clientY: cy }))
-        targetEl.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: cx, clientY: cy }))
-        targetEl.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: cx, clientY: cy }))
-        await randomDelay(2000, 3000)
-      }
-    }
-
-    chatInput = document.querySelector('[contenteditable="true"]')
+    observer.observe(leftContainer, { childList: true, subtree: true })
   }
 
-  if (chatInput) {
-    // 检查当前会话是否已有聊天记录
-    const chatText = document.body.textContent
-    const hasMsg = /\d{1,2}:\d{2}/.test(chatText) && (chatText.includes('送达') || chatText.includes('已读') || chatText.includes('您好'))
+  setTimeout(setupObserver, 2000)
+}
 
-    if (hasMsg && !state.processedConversations.has('current')) {
-      await appendLog({ type: 'info', message: '⏭ 当前会话已有记录，查找新会话...' })
-      state.processedConversations.add('current')
+// 找到左侧列表容器
+function findLeftListContainer() {
+  // 找到所有包含 "HH:MM" 格式文本的元素
+  // 不限制 children.length === 0，因为时间戳可能被 span 包裹
+  const allEls = [...document.querySelectorAll('*')]
+  const timeEls = allEls.filter(el => {
+    // 检查元素自身的直接文本节点（不含子元素的文本）
+    let directText = ''
+    for (const node of el.childNodes) {
+      if (node.nodeType === 3) directText += node.textContent
+    }
+    const txt = directText.trim()
+    return /^\d{1,2}:\d{2}$/.test(txt)
+  })
 
-      // 尝试点击列表中的下一个联系人
-      const nameEls2 = [...document.querySelectorAll('*')].filter(el => {
-        const rect = el.getBoundingClientRect()
-        const txt = el.textContent || ''
-        return rect.left < 600 && rect.width < 300 && rect.height > 20 && rect.height < 100 &&
-          (txt.includes('先生') || txt.includes('女士') || txt.includes('HR') || txt.includes('招聘') || txt.includes('经理')) &&
-          el.offsetParent !== null
-      })
+  appendLog({ type: 'info', message: `🔍 找到 ${timeEls.length} 个时间戳元素` })
 
-      if (nameEls2.length > 1) {
-        let nextParent = nameEls2[1]
-        for (let i = 0; i < 8; i++) {
-          nextParent = nextParent.parentElement
-          if (!nextParent) break
-          const rect = nextParent.getBoundingClientRect()
-          if (rect.height > 50 && rect.height < 120 && rect.width > 200) {
-            await appendLog({ type: 'info', message: '💬 切换到下一个联系人...' })
-            const cx = rect.left + rect.width / 2
-            const cy = rect.top + rect.height / 2
-            nextParent.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: cx, clientY: cy }))
-            nextParent.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: cx, clientY: cy }))
-            nextParent.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: cx, clientY: cy }))
-            await randomDelay(2000, 3000)
-            await autoDetectAndSend()
-            return
-          }
-        }
-      }
-    } else if (!state.processedConversations.has('current')) {
-      await appendLog({ type: 'success', message: '✅ 检测到新会话，发送中...' })
-      await autoSendInChat({ name: 'current' })
+  if (timeEls.length < 2) return null
+
+  // 找到这些时间戳元素共同的最近父容器
+  let container = timeEls[0]
+  for (let i = 0; i < 15; i++) {
+    container = container.parentElement
+    if (!container) return null
+    let count = 0
+    for (const t of timeEls) {
+      if (container.contains(t)) count++
+    }
+    if (count >= Math.min(timeEls.length, 3)) {
+      appendLog({ type: 'info', message: `✅ 找到列表容器，包含 ${count} 个时间戳` })
+      return container
     }
   }
+  return null
+}
+
+// 找到所有联系人条目
+function findAllContactItems() {
+  const container = findLeftListContainer()
+  if (!container) return []
+
+  const timeEls = [...container.querySelectorAll('*')].filter(el => {
+    let directText = ''
+    for (const node of el.childNodes) {
+      if (node.nodeType === 3) directText += node.textContent
+    }
+    return /^\d{1,2}:\d{2}$/.test(directText.trim())
+  })
+
+  const contactItems = []
+  const seen = new Set()
+  for (const timeEl of timeEls) {
+    let el = timeEl
+    for (let i = 0; i < 10; i++) {
+      el = el.parentElement
+      if (!el || el === container) break
+      const rect = el.getBoundingClientRect()
+      if (rect.height > 50 && rect.height < 160 && rect.width > 150) {
+        const hasImg = el.querySelector('img')
+        if (hasImg && !seen.has(el)) {
+          seen.add(el)
+          contactItems.push(el)
+          break
+        }
+      }
+    }
+  }
+
+  contactItems.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+  return contactItems
+}
+
+// 检查联系人是否需要处理
+// 返回 true = 需要点击并检查各项内容（招呼语/简历/附件）
+function checkContactNeedsGreeting(contactItem) {
+  if (!contactItem) return false
+  // 始终返回 true：打开会话后由 autoSendInChat 逐项检查
+  // BOSS 默认招呼语不算插件已发送
+  return true
+}
+
+// 核心逻辑：检查最新联系人，有新联系人时才打开并发送
+async function checkAndSendToNewest() {
+  if (state.processing) return
+
+  const allItems = findAllContactItems()
+  if (allItems.length === 0) return
+
+  // 只取最新的一个
+  const newest = allItems[0]
+  const name = extractContactName(newest)
+  const contactText = newest.textContent?.trim() || ''
+
+  // 与上次记录的最新联系人比较
+  if (contactText === state.lastSeenContact) {
+    // 没有新联系人，静默等待
+    return
+  }
+
+  // 发现新联系人，开始处理
+  appendLog({ type: 'success', message: `🆕 检查会话: ${name || '未知'}...` })
+  state.processing = true
+
+  // 加载该会话的发送记录
+  await loadSentRecords()
+
+  try {
+    simulateClick(newest)
+    await randomDelay(2500, 3500) // 增加等待时间，确保聊天面板加载
+
+    const chatInput = await waitForElement([
+      '[contenteditable="true"]',
+      '.chat-input [contenteditable]',
+      '.chat-editor [contenteditable]',
+      'div[contenteditable="true"]'
+    ], 10000) // 增加超时时间
+
+    if (!chatInput) {
+      appendLog({ type: 'warning', message: '⏭ 未找到聊天输入框' })
+      return
+    }
+
+    // 等待聊天面板完全加载
+    await randomDelay(1500, 2500)
+
+    await autoSendInChat({ name: name || '新会话' })
+
+    // 处理完成后才更新 lastSeenContact
+    state.lastSeenContact = contactText
+  } catch (e) {
+    appendLog({ type: 'warning', message: `⚠️ 处理会话异常: ${e.message}` })
+  } finally {
+    state.processing = false
+  }
+}
+
+// 从联系人条目中提取姓名
+function extractContactName(contactItem) {
+  // 尝试找包含"先生"/"女士"/"HR"/"招聘"等的文本元素
+  const els = contactItem.querySelectorAll('*')
+  for (const el of els) {
+    if (el.children.length > 0) continue
+    const txt = el.textContent?.trim() || ''
+    if (txt.length > 1 && txt.length < 20 &&
+      (txt.includes('先生') || txt.includes('女士') || txt.includes('HR') ||
+        txt.includes('招聘') || txt.includes('经理') || txt.includes('顾问') ||
+        txt.includes('助理') || txt.includes('总监'))) {
+      return txt
+    }
+  }
+  // 退路：找第一个短文本
+  for (const el of els) {
+    if (el.children.length > 0) continue
+    const txt = el.textContent?.trim() || ''
+    if (txt.length >= 2 && txt.length <= 15 && !/^\d/.test(txt) && !txt.includes('送达')) {
+      return txt
+    }
+  }
+  return null
+}
+
+async function autoDetectAndSend() {
+  appendLog({ type: 'info', message: '🔍 开始检测最新联系人...' })
+  await randomDelay(1500, 2500)
+  await checkAndSendToNewest()
 }
 
 // ========== 聊天页悬浮面板 ==========

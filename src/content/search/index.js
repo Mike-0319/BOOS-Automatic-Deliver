@@ -200,6 +200,13 @@ async function startAutoApply(task, taskIndex) {
         if (!state.isRunning) { log('⏹ 已停止'); return }
         while (state.isPaused) { await delay(1000); if (!state.isRunning) return }
 
+        // 风控检测：遇到验证码弹窗自动暂停
+        if (isBlocked()) {
+          log('⚠️ 检测到风控验证，已暂停，请手动完成验证后点击继续', '#f44336')
+          state.isPaused = true
+          while (state.isPaused) { await delay(1000); if (!state.isRunning) return }
+        }
+
         const nameEl = nameElements[i]
         const name = nameEl.textContent.trim()
 
@@ -228,29 +235,50 @@ async function startAutoApply(task, taskIndex) {
 
           // 先点击职位名称，展开右侧详情面板
           simulateClick(nameEl)
-          await randomDelay(1500, 2500)
+          await randomDelay(2000, 3000)
 
-          // 方法1: 精确选择器（基于调试信息发现的实际结构）
-          let applyBtn = document.querySelector('a.op-btn.op-btn-chat') ||
-            document.querySelector('[class*="op-btn-chat"]')
+          // 等待"立即沟通"按钮出现（最多等5秒）
+          let applyBtn = null
+          for (let w = 0; w < 10; w++) {
+            // 方法1: 精确选择器
+            applyBtn = document.querySelector('a.op-btn.op-btn-chat') ||
+              document.querySelector('[class*="op-btn-chat"]')
 
-          // 方法2: 搜索含"立即沟通"的短文本元素
-          if (!applyBtn) {
-            const allElements = [...document.querySelectorAll('a, button, [role="button"], span, div')]
-            for (const el of allElements) {
-              const txt = el.textContent?.trim() || ''
-              if (txt === '立即沟通' && el.offsetParent !== null) {
-                const rect = el.getBoundingClientRect()
-                if (rect.width > 0 && rect.height > 0) {
-                  applyBtn = el
-                  break
+            // 方法2: 搜索含"立即沟通"的可见元素
+            if (!applyBtn) {
+              const allElements = [...document.querySelectorAll('a, button, [role="button"], span, div')]
+              for (const el of allElements) {
+                const txt = el.textContent?.trim() || ''
+                if (txt === '立即沟通') {
+                  const rect = el.getBoundingClientRect()
+                  // 用 getBoundingClientRect 判断可见性（不依赖 offsetParent，兼容 fixed 定位）
+                  if (rect.width > 20 && rect.height > 10 && rect.top > -100 && rect.left > -100) {
+                    applyBtn = el
+                    break
+                  }
                 }
               }
             }
+
+            if (applyBtn) break
+            await delay(500)
           }
 
-          if (applyBtn) {
-            // 点击"立即沟通"
+          // 调试：输出查找结果
+          if (!applyBtn) {
+            log(`⚠️ ${name} - 未找到投递按钮 (尝试10次)`, '#ff9800')
+            // 输出页面上所有含"沟通"的可见元素，帮助调试
+            const debugEls = [...document.querySelectorAll('*')]
+              .filter(el => {
+                const txt = el.textContent?.trim() || ''
+                return txt.includes('沟通') && el.offsetParent !== null && txt.length < 20
+              })
+              .map(el => `${el.tagName}[${el.className?.substring?.(0, 30) || ''}]: "${el.textContent.trim()}"`)
+              .slice(0, 5)
+            debugEls.forEach(d => log(`  调试: ${d}`, '#999'))
+            skipCount++
+          } else {
+            // 点击"立即沟通"（必须用原生 click()，因为 BOSS 检查 event.isTrusted）
             applyBtn.click()
             applyCount++
             log(`🎯 已投递: ${name}`, '#00beab')
@@ -263,30 +291,38 @@ async function startAutoApply(task, taskIndex) {
             const allBtns = [...document.querySelectorAll('a, button, span, div')]
             for (const btn of allBtns) {
               const txt = btn.textContent?.trim() || ''
-              if (txt === '留在此页' && btn.offsetParent !== null) {
-                stayBtn = btn
-                break
+              if (txt === '留在此页') {
+                const rect = btn.getBoundingClientRect()
+                if (rect.width > 10 && rect.height > 10) {
+                  stayBtn = btn
+                  break
+                }
               }
             }
 
             if (stayBtn) {
               stayBtn.click()
               await randomDelay(800, 1500)
-            } else {
-              // 没有弹窗，继续
             }
 
             await randomDelay(1000, 2000)
-          } else {
-            log(`⚠️ ${name} - 未找到投递按钮`, '#ff9800')
-            skipCount++
           }
         } else {
           skipCount++
         }
 
-        // 缩短延迟，保持响应
-        await randomDelay(1000, 2000)
+        // 人性化延迟：偶尔模拟阅读/思考停顿
+        const roll = Math.random()
+        if (roll < 0.1) {
+          // 10% 概率模拟较长阅读停顿
+          await randomDelay(3000, 6000)
+        } else if (roll < 0.25) {
+          // 15% 概率中等停顿
+          await randomDelay(2000, 4000)
+        } else {
+          // 75% 正常间隔
+          await randomDelay(1200, 2500)
+        }
       } catch (e) {
         log(`⚠️ 卡片${i + 1}异常`, '#ff9800')
       }
