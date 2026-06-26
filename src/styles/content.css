@@ -1,0 +1,10 @@
+/* BOSS自动助手 - 搜索页样式 */
+
+/* 当前处理职位高亮 */
+.boss-auto-highlight {
+  background-color: #e0f7fa !important;
+  border-radius: 4px !important;
+  padding: 2px 4px !important;
+  outline: 2px solid #00beab !important;
+  transition: all 0.3s !important;
+}

@@ -1,0 +1,438 @@
+/* ========== 全局样式 ========== */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  width: 420px;
+  min-height: 500px;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  font-size: 13px;
+  color: #333;
+  background: #f8f9fa;
+}
+
+/* ========== 通用组件 ========== */
+.btn {
+  padding: 8px 16px;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  transition: all 0.2s;
+}
+
+.btn-primary {
+  background: #00beab;
+  color: white;
+}
+
+.btn-primary:hover {
+  background: #00a89d;
+}
+
+.btn-secondary {
+  background: #f0f0f0;
+  color: #666;
+}
+
+.btn-secondary:hover {
+  background: #e0e0e0;
+}
+
+.btn-danger {
+  background: #fff0f0;
+  color: #f44336;
+}
+
+.btn-danger:hover {
+  background: #ffe0e0;
+}
+
+.btn-sm {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.input {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid #e0e0e0;
+  border-radius: 6px;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.input:focus {
+  border-color: #00beab;
+}
+
+.select {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid #e0e0e0;
+  border-radius: 6px;
+  font-size: 13px;
+  outline: none;
+  background: white;
+  cursor: pointer;
+}
+
+.select:focus {
+  border-color: #00beab;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  background: #f0f9f8;
+  color: #00beab;
+  border-radius: 12px;
+  font-size: 12px;
+  margin: 2px;
+}
+
+.tag-remove {
+  margin-left: 4px;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.6;
+}
+
+.tag-remove:hover {
+  opacity: 1;
+}
+
+.label {
+  font-size: 12px;
+  color: #888;
+  margin-bottom: 4px;
+  display: block;
+}
+
+/* ========== 顶部导航 ========== */
+.nav-header {
+  background: linear-gradient(135deg, #00beab, #00a89d);
+  padding: 12px 16px;
+  color: white;
+}
+
+.nav-header h1 {
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+.nav-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.nav-tab {
+  padding: 6px 14px;
+  border-radius: 16px;
+  cursor: pointer;
+  font-size: 12px;
+  color: rgba(255,255,255,0.8);
+  transition: all 0.2s;
+  border: none;
+  background: none;
+}
+
+.nav-tab:hover {
+  color: white;
+  background: rgba(255,255,255,0.15);
+}
+
+.nav-tab.active {
+  color: #00beab;
+  background: white;
+  font-weight: 600;
+}
+
+/* ========== 内容区 ========== */
+.content {
+  padding: 16px;
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.section {
+  margin-bottom: 16px;
+}
+
+.section-title {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ========== 任务卡片 ========== */
+.task-card {
+  background: white;
+  border: 1px solid #e8e8e8;
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 10px;
+  transition: all 0.2s;
+}
+
+.task-card:hover {
+  border-color: #00beab;
+}
+
+.task-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.task-card-title {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.task-card-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.task-card-info {
+  font-size: 12px;
+  color: #888;
+  line-height: 1.6;
+}
+
+/* ========== 表单 ========== */
+.form-group {
+  margin-bottom: 12px;
+}
+
+.form-row {
+  display: flex;
+  gap: 10px;
+}
+
+.form-row > * {
+  flex: 1;
+}
+
+.tag-input-container {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid #e0e0e0;
+  border-radius: 6px;
+  min-height: 36px;
+  background: white;
+}
+
+.tag-input-container:focus-within {
+  border-color: #00beab;
+}
+
+.tag-input-container input {
+  border: none;
+  outline: none;
+  flex: 1;
+  min-width: 80px;
+  font-size: 13px;
+  padding: 2px 4px;
+}
+
+.tag-add-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid #00beab;
+  background: #f0faf9;
+  color: #00beab;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all 0.2s;
+}
+
+.tag-add-btn:hover {
+  background: #00beab;
+  color: white;
+}
+
+/* ========== 状态栏 ========== */
+.status-bar {
+  background: white;
+  padding: 12px 16px;
+  border-top: 1px solid #eee;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.status-info {
+  font-size: 12px;
+  color: #888;
+}
+
+.status-running {
+  color: #00beab;
+  font-weight: 600;
+}
+
+/* ========== 模板卡片 ========== */
+.template-card {
+  background: white;
+  border: 1px solid #e8e8e8;
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 10px;
+}
+
+.template-card.active {
+  border-color: #00beab;
+  background: #f0faf9;
+}
+
+.template-content {
+  font-size: 12px;
+  color: #666;
+  margin-top: 6px;
+  padding: 8px;
+  background: #f8f8f8;
+  border-radius: 4px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+/* ========== 空状态 ========== */
+.empty-state {
+  text-align: center;
+  padding: 30px;
+  color: #999;
+}
+
+.empty-state-icon {
+  font-size: 36px;
+  margin-bottom: 8px;
+}
+
+/* ========== 确认弹窗 ========== */
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0,0,0,0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+}
+
+.modal {
+  background: white;
+  border-radius: 12px;
+  padding: 20px;
+  width: 340px;
+  max-width: 90%;
+}
+
+.modal-title {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+.modal-body {
+  font-size: 13px;
+  color: #666;
+  margin-bottom: 16px;
+  line-height: 1.5;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ========== 底部启动栏 ========== */
+.start-bar {
+  background: white;
+  padding: 12px 16px;
+  border-top: 1px solid #eee;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.start-bar-info {
+  font-size: 12px;
+}
+
+.btn-start {
+  padding: 10px 24px;
+  background: linear-gradient(135deg, #00beab, #00a89d);
+  color: white;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  transition: all 0.2s;
+  white-space: nowrap;
+}
+
+.btn-start:hover:not(:disabled) {
+  background: linear-gradient(135deg, #00a89d, #009990);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 190, 171, 0.3);
+}
+
+.btn-start:disabled {
+  background: #ccc;
+  cursor: not-allowed;
+}
+
+.btn-start.btn-stop {
+  background: linear-gradient(135deg, #ff6b6b, #ee5a5a);
+}
+
+.btn-start.btn-stop:hover {
+  background: linear-gradient(135deg, #ee5a5a, #dd4444);
+}
+
+.status-running {
+  color: #00beab;
+  font-weight: 600;
+}
+
+/* ========== 滚动条 ========== */
+::-webkit-scrollbar {
+  width: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #ccc;
+  border-radius: 2px;
+}
